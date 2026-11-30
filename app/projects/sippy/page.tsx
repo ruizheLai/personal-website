@@ -9,13 +9,14 @@ import "./sippy.css";
 import "./storytelling.css";
 import "./refinement.css";
 
-const siteHost = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
 export const metadata: Metadata = {
-  metadataBase: new URL(siteHost ? `https://${siteHost}` : "http://localhost:3104"),
   title: "Sippy — A small companion with a little persistence",
   description: "A tangible interaction case study: a moving desktop companion, its physical construction, and what 20 showcase responses revealed about noticeability.",
-  openGraph: { title: "Sippy — A small desktop companion", description: "From a playful presence to the technology inside.", images: [{ url: "/images/sippy/project-cover.jpg", width: 1200, height: 800 }] },
-  other: { "page-type": "product", "site-kind": "tech" },
+  openGraph: {
+    title: "Sippy — A small desktop companion",
+    description: "From a playful presence to the technology inside.",
+    images: [{ url: "/images/sippy/project-cover.jpg", width: 1200, height: 800 }],
+  },
 };
 
 export default function SippyPage() {

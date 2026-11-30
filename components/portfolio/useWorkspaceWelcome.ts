@@ -3,9 +3,9 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { WorkspaceStatus } from "@/components/workspace/WorkspaceScene";
 
-const minimumDisplayMs = 1740;
-const revealMs = 850;
-const maximumWaitMs = 9000;
+const minimumDisplayMs = 650;
+const revealMs = 620;
+const maximumWaitMs = 6500;
 const directDestinations = new Set(["#about", "#projects", "#contact"]);
 let visitedInDocument = false;
 
@@ -20,11 +20,13 @@ export function useWorkspaceWelcome(
   const returning = useRef<boolean | null>(null);
   const finish = useRef<() => void>(() => {});
   const reevaluate = useRef<() => void>(() => {});
+
   const onWorkspaceStatus = useCallback((next: WorkspaceStatus) => {
     status.current = next;
     if (next !== "loading") setLoadingPreview(false);
     reevaluate.current();
   }, []);
+
   const dismiss = useCallback(() => finish.current(), []);
 
   useLayoutEffect(() => {
@@ -67,6 +69,7 @@ export function useWorkspaceWelcome(
       elements.forEach((element, index) => {
         const from = centered[index];
         const to = element.getBoundingClientRect();
+        if (!to.width || !from.width) return;
         animations.push(element.animate([
           { transformOrigin: "top left", transform: `translate(${from.left - to.left}px,${from.top - to.top}px) scale(${from.width / to.width})` },
           { transformOrigin: "top left", transform: "none" },
@@ -87,17 +90,29 @@ export function useWorkspaceWelcome(
 
     finish.current = settle;
     reevaluate.current = advance;
+
     const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
     returning.current ??= visitedInDocument || Boolean(navigation && new URL(navigation.name).pathname !== location.pathname);
     visitedInDocument = true;
-    if (returning.current || directDestinations.has(location.hash) || navigation?.type === "back_forward" || Number.isFinite(history.state?.phase5dReturn)) {
+    if (
+      returning.current ||
+      directDestinations.has(location.hash) ||
+      navigation?.type === "back_forward" ||
+      Number.isFinite(history.state?.portfolioReturn)
+    ) {
       settle();
       return;
     }
 
     root.dataset.welcome = "intro";
+    // Allow visitors to dismiss the intro immediately on click or keypress rather than feeling trapped.
+    addEventListener("pointerdown", () => { if (status.current !== "loading") settle(); }, { signal });
+    addEventListener("keydown", () => { if (status.current !== "loading") settle(); }, { signal });
     addEventListener("wheel", event => {
-      if (!event.ctrlKey && !event.metaKey) event.preventDefault();
+      if (!event.ctrlKey && !event.metaKey) {
+        if (status.current !== "loading") settle();
+        else event.preventDefault();
+      }
     }, { passive: false, capture: true, signal });
     addEventListener("resize", () => { if (moving) settle(); }, { signal });
     addEventListener("pageshow", event => { if (event.persisted) settle(); }, { signal });

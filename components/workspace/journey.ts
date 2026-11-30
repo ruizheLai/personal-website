@@ -18,7 +18,7 @@ export type JourneyDriver = {
 };
 
 export const journeyTextures = [
-  "/images/phase5c/frame.webp",
-  "/images/phase5c/monitor.webp",
-  "/images/phase5c/phone.webp",
+  "/images/phase5i/1-0.webp",
+  "/images/phase5e/monitor.webp",
+  "/images/phase5o/phone.webp",
 ];
