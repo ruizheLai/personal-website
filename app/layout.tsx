@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import PageTransitionProvider from "@/components/workspace/PageTransitionProvider";
+import CustomCursor from "@/components/layout/CustomCursor";
 import Header from "@/components/layout/Header";
 import "./globals.css";
 
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <Header />
           {children}
         </PageTransitionProvider>
+        <CustomCursor />
       </body>
     </html>
   );

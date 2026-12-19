@@ -104,6 +104,13 @@ export default function WorkspaceModel({
     const ownedMaterials: Material[] = [];
     model.traverse(object => {
       if (!(object instanceof Mesh)) return;
+      // The still and both transition clips already include the white frame.
+      if (animatedPortrait && /^Frame(Top|Bottom|Left|Right|Backing)$/.test(object.name)) {
+        object.visible = false;
+        object.castShadow = false;
+        object.raycast = () => {};
+        return;
+      }
       const environment = object.name === "Floor" || object.name === "SeamlessWall";
       object.castShadow = !environment && !(whiteWorkspace && object.name === "FrameArtwork");
       object.receiveShadow = true;
@@ -127,16 +134,6 @@ export default function WorkspaceModel({
       });
       object.material = Array.isArray(object.material) ? materials : materials[0];
     });
-    if (animatedPortrait) {
-      for (const name of ["FrameBacking", "FrameBottom", "FrameLeft", "FrameRight", "FrameTop"]) {
-        const piece = model.getObjectByName(name);
-        if (piece instanceof Mesh) {
-          piece.visible = false;
-          piece.castShadow = false;
-          piece.raycast = () => {};
-        }
-      }
-    }
     const graphic = model.getObjectByName("ArtworkGraphic");
     if (graphic) graphic.visible = false;
     model.updateMatrixWorld(true);

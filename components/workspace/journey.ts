@@ -1,7 +1,8 @@
 import type { InteractionId, SurfaceRect } from "@/lib/workspace-config";
 
 export type JourneyDriver = {
-  pose: { id: InteractionId; approach: number } | null;
+  heroBounds?: {x:number; y:number; width:number};
+  pose: { id: InteractionId; approach: number; hero?: boolean } | null;
   invalidate?: () => void;
   textures?: string[];
   portal?: boolean;

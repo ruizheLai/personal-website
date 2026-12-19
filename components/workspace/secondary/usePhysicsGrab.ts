@@ -86,7 +86,7 @@ export function usePhysicsGrab(bodies: RefObject<GrabBodies>, state: SecondarySt
         return;
       }
       if (event.button !== 0 || held.current) return;
-      event.nativeEvent.preventDefault();
+      // R3F pointerdown is passive. Pointer capture and the non-passive move handler own the drag.
       makeHold(event.pointerId, event.clientX, event.clientY);
       if (held.current) gl.domElement.setPointerCapture(event.pointerId);
     },

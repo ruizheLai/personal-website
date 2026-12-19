@@ -58,9 +58,17 @@ export function createCinematic(
   plan: CinematicPlan = cinematicPlan,
 ) {
   const { stages, beats, clearance, hysteresis, aboutEnd } = plan;
-  const settledIndex = (progress: number) => stages.findLastIndex(stage => Boolean(stage.media) && progress >= stage.end - 0.001);
+  const mediaEnds = new Map(stages.map(stage => [stage.media, stage.end]));
+  const settledIndex = (progress: number) => beats.findLastIndex(media => progress >= mediaEnds.get(media)! - 0.001);
   const image = surface.querySelector("img")!;
   const video = surface.querySelector("video")!;
+  const film = root.querySelector<HTMLVideoElement>(".portrait-art video")!;
+  let fallbackClock = false;
+  function startPortrait(time: number) {
+    fallbackClock = false;
+    film.currentTime = time;
+    void film.play().catch(() => { if (run?.direction === 1) fallbackClock = true; });
+  }
   const stageElement = surface.parentElement!;
   const skip = root.querySelector<HTMLButtonElement>(".pl-skip");
   const listeners = new AbortController();
@@ -96,6 +104,7 @@ export function createCinematic(
   }
 
   function prepare(stage: Stage | undefined, direction: 1 | -1) {
+    if (stage && !stage.media && stage.start < stages.find(s => s.media)!.start) stage = stages.find(s => s.media);
     const url = direction > 0 ? stage?.media?.forward : stage?.media?.reverse;
     if (url && prepared?.url === url) return;
     prepared?.abort.abort();
@@ -114,6 +123,7 @@ export function createCinematic(
     clearTimeout(skipRevealTimer);
     if (callback) video.cancelVideoFrameCallback(callback);
     callback = 0;
+    film.pause();
     current?.abort.abort();
     if (video.hasAttribute("src")) {
       video.pause();
@@ -159,6 +169,7 @@ export function createCinematic(
     if (callback) video.cancelVideoFrameCallback(callback);
     callback = 0;
     current.abort.abort();
+    film.pause();
     video.pause();
     current.settledAt = performance.now();
     status(recovery ? "error" : "settling");
@@ -210,6 +221,7 @@ export function createCinematic(
     }, stage.duration + 6500);
 
     if (!url) {
+      if (stage.id === "portrait-out" && direction === 1) startPortrait(0);
       current.clock = performance.now();
       status(playing);
       return;
@@ -323,6 +335,21 @@ export function createCinematic(
     return visual(index, 1, progress);
   }
 
+  // Reverse the camera from its current position without changing its speed.
+  window.addEventListener("wheel", event => {
+    if (!run || run.stage.id !== "portrait-out" || run.settledAt !== undefined ||
+        event.deltaY * run.direction >= -15 || event.ctrlKey) return;
+    const now = performance.now();
+    const elapsed = run.direction === 1 && !fallbackClock ? film.currentTime * 1000 : Math.min(run.stage.duration, now - run.clock);
+    run.direction = run.direction === 1 ? -1 : 1;
+    run.target = run.direction === 1 ? run.stage.end + clearance : 0;
+    run.clock = now - (run.stage.duration - elapsed);
+    if (run.direction === 1) startPortrait((run.stage.duration - elapsed) / 1000);
+    else film.pause();
+  }, { signal: listeners.signal, passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && run) finish();
+  }, { signal: listeners.signal });
   skip?.addEventListener("click", () => finish(), { signal: listeners.signal });
   status("holding");
 
@@ -412,6 +439,14 @@ export function createCinematic(
         fraction = unit(displayed / duration);
       } else {
         fraction = unit((now - current.clock) / stage.duration);
+        if (stage.id === "portrait-out") {
+          if (direction === 1 && !fallbackClock && !film.error) {
+            fraction = film.ended ? 1 : unit(film.currentTime / 5);
+          } else if (!film.seeking && film.readyState >= 2) {
+            // Reverse by frame using the same short-GOP file.
+            film.currentTime = Math.round((direction === 1 ? fraction : 1 - fraction) * 120) / 24;
+          }
+        }
         if (fraction >= 1) finish();
       }
 

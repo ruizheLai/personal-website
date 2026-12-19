@@ -11,7 +11,7 @@ export default function CameraController({referenceCamera,surfaces,backpackBound
  referenceCamera:OrthographicCamera;surfaces:Record<InteractionId,Mesh>;backpackBounds:Box3;command:FocusCommand;reducedMotion:boolean;onSettled:()=>void;interactionLocked?:boolean;driver?:JourneyDriver;
 }){
  const {size,gl,invalidate,set,get}=useThree();
- const journeyTargets=useRef<Partial<Record<InteractionId,{position:Vector3;zoom:number}>>>({});
+ const journeyTargets=useRef<Partial<Record<InteractionId,{position:Vector3;zoom:number;projectedWidth:number}>>>({});
  const zoomTarget=useRef<number>(config.zoom.initial),returnZoom=useRef(1),previousFocus=useRef<FocusId|null>(null);
  const motion=useRef<{from:Vector3;to:Vector3;fromZoom:number;toZoom:number;elapsed:number;duration:number}|null>(null);
  const settled=useRef(onSettled);settled.current=onSettled;
@@ -35,7 +35,7 @@ export default function CameraController({referenceCamera,surfaces,backpackBound
     const span=box.getSize(new Vector3());
     const projectedWidth=span.dot(new Vector3(Math.abs(right.x),Math.abs(right.y),Math.abs(right.z)));
     const projectedHeight=span.dot(new Vector3(Math.abs(up.x),Math.abs(up.y),Math.abs(up.z)));
-    journeyTargets.current[id]={position,zoom:Math.min(width*.83/projectedWidth,height*.81/projectedHeight)};
+    journeyTargets.current[id]={position,projectedWidth,zoom:Math.min(width*.83/projectedWidth,height*.81/projectedHeight)};
    }
    driver.invalidate=invalidate;
   }
@@ -77,10 +77,21 @@ export default function CameraController({referenceCamera,surfaces,backpackBound
    const {id,approach}=driver.pose;
    const target=journeyTargets.current[id];
    if(target){
-    camera.zoom=MathUtils.lerp(config.zoom.initial,target.zoom,approach);
+    const hero=driver.pose.hero && driver.heroBounds;
+    const width=camera.right-camera.left;
+    const zoom=hero?hero.width*width/(size.width*target.projectedWidth):target.zoom;
+    camera.zoom=MathUtils.lerp(config.zoom.initial,zoom,approach);
     // Compensate for zoom so the projected frame stays between its safe endpoints.
     const pan=driver.whiteWorkspace&&id==="about"?1-(1-approach)*config.zoom.initial/camera.zoom:approach;
     camera.position.lerpVectors(home,target.position,pan);
+    if(hero){
+     const right=new Vector3(1,0,0).applyQuaternion(camera.quaternion);
+     const up=new Vector3(0,1,0).applyQuaternion(camera.quaternion);
+     const units=width*approach/(size.width*camera.zoom);
+     camera.position.addScaledVector(right,(size.width/2-hero.x)*units);
+     camera.position.addScaledVector(up,(hero.y-size.height/2)*units);
+    }
+    motion.current=null;
     camera.updateProjectionMatrix();camera.updateMatrixWorld();
    }
    return;

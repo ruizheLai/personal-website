@@ -1,0 +1,29 @@
+@media (pointer: fine) and (hover: hover) and (forced-colors: none) {
+  html[data-custom-cursor],
+  html[data-custom-cursor] *,
+  html[data-custom-cursor] *::before,
+  html[data-custom-cursor] *::after {
+    cursor: none !important;
+  }
+}
+
+.custom-cursor {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 2147483647;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: #000;
+  transition: transform 180ms ease-out, opacity 180ms ease-out;
+}
+
+.custom-cursor[data-tone="white"] { background: #fff; }
+.custom-cursor[data-state="hover"] { transform: scale(1.75); }
+.custom-cursor[data-state="press"] { transform: scale(.75); transition-duration: 80ms; }
+.custom-cursor[data-state="drag"] { transform: scale(2.25); opacity: .74; }
+
+@media (prefers-reduced-motion: reduce) {
+  .custom-cursor { transition: none; }
+}

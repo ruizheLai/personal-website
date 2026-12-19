@@ -190,6 +190,8 @@ export default function WorkspaceScene({
       aria-label="Interactive 3D workspace"
       aria-busy={status === "loading"}
       inert={locked}
+      data-dark-object={secondary.enabled && (secondary.dragging || hovered === "projects" || hovered === "contact" || secondary.hovered === "bin" || secondary.hovered === "backpack") ? "" : undefined}
+      data-object-cursor={secondary.enabled ? (secondary.dragging ? "drag" : hovered || secondary.hovered ? "hover" : undefined) : undefined}
       data-phase={phase}
       data-focused={focus.id ?? ""}
     >

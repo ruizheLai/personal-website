@@ -52,45 +52,33 @@ export type CinematicPlan = {
   look: (beat: MediaBeat, fraction: number) => "framed" | "unframed";
 };
 
-export const initialPose = `${PHASE5I_ROOT}/1-0.webp`;
+export const initialPose = "/images/portrait.webp";
 export const finalPose = `${PHASE5I_ROOT}/5-216.webp`;
 
 export const refinedBeats: MediaBeat[] = [
   {
     id: "entrance",
     clip: 1,
-    frames: [0, 241],
+    frames: [0, 150],
     camera: "approach",
-    copy: "intro",
-    step: 0,
-    startPoster: initialPose,
-    endPoster: `${PHASE5I_ROOT}/2-120.webp`,
-    forward: `${PHASE5M_ROOT}/entrance-forward.mp4`,
-    reverse: `${PHASE5M_ROOT}/entrance-reverse.mp4`,
-  },
-  {
-    id: "design",
-    clip: 3,
-    frames: [0, 73],
-    camera: "stage",
     copy: "education",
     step: 0,
-    startPoster: `${PHASE5M_ROOT}/3-0.webp`,
-    endPoster: `${PHASE5M_ROOT}/3-73.webp`,
-    forward: `${PHASE5M_ROOT}/design-forward.mp4`,
-    reverse: `${PHASE5M_ROOT}/design-reverse.mp4`,
+    startPoster: initialPose,
+    endPoster: "/images/painter.webp",
+    forward: `/images/portrait-forward.mp4`,
+    reverse: `/images/portrait-reverse.mp4`,
   },
   {
-    id: "technology",
-    clip: 3,
-    frames: [74, 120],
+    id: "master",
+    clip: 2,
+    frames: [150, 192],
     camera: "stage",
     copy: "education",
     step: 1,
-    startPoster: `${PHASE5M_ROOT}/3-74.webp`,
-    endPoster: `${PHASE5M_ROOT}/3-120.webp`,
-    forward: `${PHASE5M_ROOT}/technology-forward.mp4`,
-    reverse: `${PHASE5M_ROOT}/technology-reverse.mp4`,
+    startPoster: "/images/painter.webp",
+    endPoster: "/images/developer.webp",
+    forward: "/images/master-forward.mp4",
+    reverse: "/images/master-reverse.mp4",
   },
   {
     id: "problem",
@@ -167,8 +155,10 @@ export const refinedBeats: MediaBeat[] = [
 ];
 
 const gap = 0.076;
-const start = 0.085;
-const widths = [0.7, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.38, 0.46];
+export const deskStop = 1;
+const monitorStart = deskStop + 0.13;
+const start = monitorStart + 3.44 + gap;
+const widths = [0.7, 0.3, 0.3, 0.3, 0.3, 0.3, 0.38, 0.46];
 const precision = (value: number) => Number(value.toFixed(3));
 
 let cursor = start;
@@ -189,12 +179,12 @@ const exitStage = videoStages[videoStages.length - 1];
 const monitorChapter = {
   id: "projects" as const,
   label: "Projects",
-  start: cursor,
-  enter: precision(cursor + 0.82),
-  leave: precision(cursor + 2.68),
-  end: precision(cursor + 3.44),
+  start: monitorStart,
+  enter: precision(monitorStart + 0.82),
+  leave: precision(monitorStart + 2.68),
+  end: precision(monitorStart + 3.44),
 };
-const phoneStart = precision(monitorChapter.end + gap);
+const phoneStart = precision(exitStage.end + gap);
 const phoneChapter = {
   id: "contact" as const,
   label: "Contact",
@@ -239,8 +229,8 @@ function baseCamera(cameraKind: MediaBeat["camera"] | undefined, fraction: numbe
 
 function refinedCopy(index: number, fraction: number): ChapterCopyState {
   if (index === 0) {
-    const alpha = glide((fraction * 241 - 218) / 23);
-    return { chapter: alpha > 0 ? "intro" : "", step: 0, alpha, line: 1 };
+    const alpha = glide((fraction - 0.85) / 0.15);
+    return { chapter: alpha > 0 ? "education" : "", step: 0, alpha, line: 1 };
   }
   const previous = refinedBeats[index - 1];
   const next = refinedBeats[index];
@@ -254,15 +244,16 @@ function refinedCopy(index: number, fraction: number): ChapterCopyState {
 }
 
 const copyCues: readonly [number, number][] = [
-  [35, 48], [107, 115], [26, 42], [81, 98], [137, 155], [191, 205], [59, 86],
+  [164, 183], [26, 42], [81, 98], [137, 155], [191, 205], [59, 86],
 ];
 const chapterHandoffOpacity = 0.2;
 
 export const cinematicPlan: CinematicPlan = {
   stages: [
-    ...videoStages,
+    { id: "portrait-out", start: 0.013, end: deskStop - 0.013, duration: 5050 },
     { id: "monitor-in", start: monitorChapter.start, end: monitorChapter.enter, duration: 1000 },
     { id: "monitor-out", start: monitorChapter.leave, end: monitorChapter.end, duration: 850 },
+    ...videoStages,
     { id: "phone-in", start: phoneChapter.start, end: phoneChapter.enter, duration: 950 },
   ],
   beats: refinedBeats,
@@ -271,13 +262,12 @@ export const cinematicPlan: CinematicPlan = {
   hysteresis: 0.005,
   responsive: true,
   camera(index, fraction) {
-    if (index === 0) return baseCamera("approach", unit((fraction * 241) / 120));
+    if (index === 0) return baseCamera("approach", unit(fraction * 150 / 61));
     return baseCamera(refinedBeats[index]?.camera, fraction);
   },
   look(beat, fraction) {
     if (beat.id === "entrance") {
-      const frame = fraction * 241;
-      return frame >= 121 ? "unframed" : scene(1, frame / fps);
+      return fraction * 150 < 40 ? "framed" : "unframed";
     }
     return scene(beat.clip, (beat.frames[0] + (beat.frames[1] - beat.frames[0]) * fraction) / fps);
   },

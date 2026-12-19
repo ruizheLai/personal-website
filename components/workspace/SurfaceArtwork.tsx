@@ -62,6 +62,13 @@ export default function SurfaceArtwork({
     const cropY = Math.min(1, imageAspect / surfaceAspect);
     tex.repeat.set(cropX, cropY);
     tex.offset.set((1 - cropX) / 2, (1 - cropY) / 2);
+    // The two posters have different resolutions. Keep independent GPU storage
+    // so the smaller sports poster always replaces the entire portrait.
+    const endTexture = completed ? tex.clone() : null;
+    if (endTexture && completed) {
+      endTexture.source = new Source(completed.image);
+      endTexture.needsUpdate = true;
+    }
     const material = new MeshBasicMaterial({
       map: tex,
       toneMapped: false,
@@ -76,8 +83,8 @@ export default function SurfaceArtwork({
     mesh.name = kind === "portrait" ? "WebPortrait" : "WebScreenPreview";
     mesh.position.z = 0.0005;
     mesh.renderOrder = 2;
-    return { texture: tex, geometry, material, mesh, cropX, cropY };
-  }, [cached, surface, kind, animated]);
+    return { texture: tex, endTexture, geometry, material, mesh, cropX, cropY };
+  }, [cached, surface, kind, animated, completed]);
 
   useEffect(() => {
     invalidate();
@@ -86,6 +93,7 @@ export default function SurfaceArtwork({
   useEffect(
     () => () => {
       prepared.texture.dispose();
+      prepared.endTexture?.dispose();
       prepared.geometry.dispose();
       prepared.material.dispose();
     },
@@ -95,11 +103,15 @@ export default function SurfaceArtwork({
   useFrame((_, delta) => {
     const portrait = completed && wake?.portrait;
     if (portrait) {
-      if (wake.projectedPortrait) surface.visible = wake.pose?.id !== "about";
+      if (wake.projectedPortrait) surface.visible = !!wake.pose?.hero || wake.pose?.id !== "about";
       const live = portrait.mode === "film" && portrait.canvas && portrait.clip === portrait.desiredClip;
       const fallback = portrait.mode === "completed" || (portrait.mode === "film" && portrait.desiredClip === 5);
-      const image = live ? portrait.canvas : fallback ? completed.image : cached.image;
+      prepared.material.map = fallback && !live ? prepared.endTexture : prepared.texture;
+      const image = live ? portrait.canvas! : cached.image;
       if (prepared.texture.image !== image || (live && paintedRevision.current !== portrait.revision)) {
+        if (prepared.texture.image !== image) {
+          prepared.texture.dispose();
+        }
         prepared.texture.image = image;
         prepared.texture.needsUpdate = true;
         paintedRevision.current = portrait.revision;

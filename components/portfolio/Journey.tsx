@@ -7,8 +7,7 @@ import type { InteractionId } from "@/lib/workspace-config";
 import { createCinematic } from "./cinematic/controller";
 import { topNavigationPlan, workspaceObjectNavigation } from "./cinematic/navigation";
 import { glide, projectCurves, projectStops } from "./cinematic/rhythm";
-import { cinematicPlan, finalPose, initialPose, refinedChapters, refinedHeight, refinedLanding } from "./cinematic/timeline";
-import { useWorkspaceWelcome } from "./useWorkspaceWelcome";
+import { cinematicPlan, deskStop, finalPose, initialPose, refinedChapters, refinedHeight, refinedLanding } from "./cinematic/timeline";
 
 const CINEMATIC_QUERY = "(min-width: 900px) and (min-height: 640px) and (prefers-reduced-motion: no-preference)";
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
@@ -17,26 +16,30 @@ const ease = (x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+type Destination = InteractionId | "home" | "hero";
+
 const RAIL_STOPS = [
   { id: "home" as const, label: "Workspace" },
-  { id: "about" as const, label: "About" },
   { id: "projects" as const, label: "Projects" },
+  { id: "about" as const, label: "About" },
   { id: "contact" as const, label: "Contact" },
 ];
+
+function Words({ children }: { children: string }) {
+  return children.split(" ").map((word, i) => (
+    <span key={i}>{i > 0 && " "}<span data-word="">{word}</span></span>
+  ));
+}
 
 export default function Journey({ about, projects, contact }: { about: ReactNode; projects: ReactNode; contact: ReactNode }) {
   const chapters = refinedChapters;
   const jump = useRef<(index: number) => void>(() => {});
   const track = useRef<HTMLElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
-  const welcomeIdentity = useRef<HTMLDivElement>(null);
-  const { covering, dismiss: dismissWelcome, loadingPreview, onWorkspaceStatus, status: workspaceStatus } = useWorkspaceWelcome(
-    true,
-    track,
-    welcomeIdentity,
-  );
+  const workspaceStatus = useRef<string>("loading");
+  const portrait = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
-  const navigate = useRef<(id: InteractionId | "home", fromObject?: boolean) => void>(() => {});
+  const navigate = useRef<(id: Destination, fromObject?: boolean) => void>(() => {});
   const dimensions = useRef({ width: 0, height: 0, header: 0 });
   const crop = useRef<{ element: HTMLElement; reveal: number; opacity?: number } | null>(null);
   const handoff = useRef<{
@@ -56,6 +59,14 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
     portrait: { canvas: null, revision: 0, mode: "start", clip: 0, desiredClip: 0 },
     textures: [initialPose, "/images/phase5e/monitor.webp", "/images/phase5o/phone.webp", finalPose],
     project(id, rect) {
+      if (id === "about" && driver.pose?.hero && portrait.current) {
+        const img = portrait.current;
+        const k = ease((1 - driver.pose.approach) / 0.26);
+        const dx = rect.left + rect.width / 2 - img.offsetLeft - img.offsetWidth / 2;
+        const dy = rect.top + rect.height / 2 + dimensions.current.header - img.offsetTop - img.offsetHeight / 2;
+        const scale = rect.width / img.offsetWidth;
+        img.style.transform = `translate(${dx*k}px,${dy*k}px) scale(${1+(scale-1)*k},${1+(scale*rect.height/rect.width-1)*k})`;
+      }
       const active = crop.current;
       if (!active) return;
       const { width, height, header } = dimensions.current;
@@ -66,11 +77,11 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
       const k = 1 - active.reveal;
       if (id === "about" && characterGeometry.current) {
         const stage = characterGeometry.current;
-        const span = Math.min(rect.width, rect.height);
-        const sx = 1 + (span / stage.size - 1) * k;
+        const sx = 1 + (rect.width / stage.size - 1) * k;
+        const sy = 1 + (rect.height / stage.size - 1) * k;
         const x = (rect.left + rect.width / 2 - stage.x) * k;
         const y = (rect.top + rect.height / 2 - stage.y) * k;
-        stage.element.style.transform = `translate(${x}px,${y}px) scale(${sx})`;
+        stage.element.style.transform = `translate(${x}px,${y}px) scale(${sx},${sy})`;
       }
       const mapped = handoff.current;
       if (id === "projects" && mapped?.monitor) {
@@ -97,15 +108,48 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
     const view = viewport.current!;
     const header = nav.current!;
     const media = matchMedia(CINEMATIC_QUERY);
-    const layers = Array.from(view.querySelectorAll<HTMLElement>(".pd-layer"));
+    const layers = chapters.map(item => view.querySelector<HTMLElement>("#" + item.id)!);
     const entries = Array.from(view.querySelectorAll<HTMLElement>(".pd-project"));
-    const identity = view.querySelector<HTMLElement>(".pd-identity")!;
+    const identity = view.querySelector<HTMLElement>(".portrait-hero")!;
+    const film = identity.querySelector("video")!;
+    // The figure reaches out at 0.75s and catches the falling copy at 1.6s.
+    // Drive both directions from video time, including interrupted scrolls.
+    const pieces = Array.from(identity.querySelectorAll<HTMLElement>("[data-word], .portrait-copy > a"));
+    const collapse = pieces.map((element, i) => {
+      const scatter = Math.sin(i * 17.37);
+      const start = .13 + .135 * (1 - i / pieces.length) + .033 * scatter;
+      const turn = Math.cos(i * 9.3) * 32;
+      return { element, start, scatter, turn, last: -1 };
+    });
+    function collapseCopy(time: number) {
+      for (const piece of collapse) {
+        const t = clamp((time - piece.start) / .205);
+        if (t === piece.last) continue;
+        piece.last = t;
+        const fall = t * t;
+        const style = piece.element.style;
+        style.transform = t > 0 && t < 1
+          ? `translate3d(${(piece.scatter * 62 - 105) * fall}px,${fall * 42}vh,0) rotate(${piece.turn * t}deg)`
+          : "";
+        style.opacity = t ? String(1 - ease((t - .32) / .64)) : "";
+      }
+    }
+
+    function measurePortrait() {
+      const art = portrait.current;
+      if (!art?.offsetWidth) return;
+      driver.heroBounds = {
+        x: art.offsetLeft + art.offsetWidth / 2,
+        y: art.offsetTop + art.offsetHeight / 2 - header.offsetHeight,
+        width: art.offsetWidth,
+      };
+    }
     const workspace = view.querySelector<HTMLElement>(".pc-workspace")!;
     const character = view.querySelector<HTMLElement>(".ph-screen");
     const copy = Array.from(view.querySelectorAll<HTMLElement>(".ph-copy section"));
     const cinematicSurface = view.querySelector<HTMLElement>(".pl-media");
     let cinematic: ReturnType<typeof createCinematic> | null = null;
-    let navigationDestination: InteractionId | "home" | null = null;
+    let navigationDestination: Destination | null = null;
     let workspaceBlocked = false;
     let copyKey = "";
 
@@ -144,7 +188,7 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
     let previousReveal = -1;
     let offset = 0;
     let darkTheme = false;
-    let previousIntro = 1;
+    let previousIntro = -1;
     let flowObserver: IntersectionObserver | undefined;
     let flowBand = "";
     let focus: number | null = null;
@@ -169,14 +213,21 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
       flowBand = band;
       flowObserver?.disconnect();
       if (!band) return;
-      const regions = [workspace, ...layers];
+      const regions = [identity, workspace, layers[1], layers[0], layers[2]];
       const coverage = new Map<Element, number>();
       flowObserver = new IntersectionObserver(records => {
         if (media.matches) return;
         records.forEach(record => coverage.set(record.target, record.intersectionRect.height));
         const ranked = regions.map(region => coverage.get(region) ?? 0);
         const largest = Math.max(...ranked);
-        if (largest > 0) setTheme(ranked.indexOf(largest) >= 2);
+        if (largest > 0) {
+          const current = ranked.indexOf(largest);
+          setTheme(current === 2 || current === 4);
+          navigation.forEach(link => {
+            if (link.hash === "#" + regions[current].id) link.setAttribute("aria-current", "location");
+            else link.removeAttribute("aria-current");
+          });
+        }
       }, { rootMargin: band, threshold: [0, 0.001, 0.004, 0.008, 0.016, 0.032] });
       regions.forEach(region => flowObserver?.observe(region));
     }
@@ -194,7 +245,19 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
       if (scrollChanged) sampledScroll = window.scrollY;
       scrollChanged = false;
       const y = sampledScroll;
-      const rawProgress = (y - offset) / height;
+      let rawProgress = (y - offset) / height;
+      // A single large wheel delta should still land on each case study.
+      const exhibition = chapters[1];
+      if (!snapPresentation && !cinematic?.active && lastRawProgress >= exhibition.enter - .002 &&
+          lastRawProgress < exhibition.leave && rawProgress > lastRawProgress) {
+        const next = projectStops.slice(1).find((stop, i) =>
+          lastRawProgress < exhibition.enter + projectCurves[i][1] &&
+          rawProgress > exhibition.enter + stop);
+        if (next !== undefined) {
+          rawProgress = exhibition.enter + next;
+          pin(rawProgress);
+        }
+      }
       lastRawProgress = rawProgress;
       const motion = cinematic?.sample(rawProgress, now, snapPresentation);
       if (cinematic?.active) queue();
@@ -229,17 +292,30 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
 
       const revealChanged = reveal !== previousReveal;
       setTheme(index > 0 && reveal >= (darkTheme ? 0.62 : 0.72));
-      const leavingHome = Boolean(cinematic?.navigating) && rawProgress < chapters[0].start && index > 0;
-      const intro = leavingHome ? 1 - glide(passage / 0.4) : 1 - glide((progress - 0.074) / 0.14);
-      if (intro !== previousIntro) {
-        identity.style.setProperty("--intro-opacity", intro.toFixed(3));
-        identity.inert = intro === 0;
+      const elapsed = clamp((progress - 0.013) / 0.974);
+      const intro = 1 - elapsed;
+      const introChanged = intro !== previousIntro;
+      if (intro && identity.hidden) {
+        identity.hidden = false;
+        measurePortrait();
+      }
+      if (introChanged) {
+        // Clip 1 closes its frame around the figure at frames 84–100.
+        identity.style.setProperty("--film", elapsed && (film.readyState >= 2 || film.seeking) ? "1" : "0");
+        collapseCopy(elapsed);
+        identity.style.setProperty("--copy", String(1 - ease((elapsed - .075) / .1)));
+        identity.style.setProperty("--wall", String(1 - ease((elapsed - .78) / .12)));
+        identity.style.setProperty("--art", String(1 - ease((elapsed - .89) / .09)));
+        identity.inert = intro < .99;
+        identity.hidden = !intro;
+        root.dataset.hero = String(intro > 0);
+        if (intro === 1 && portrait.current) portrait.current.style.transform = "";
         previousIntro = intro;
       }
 
       const active = reveal > 0.98 && !(cinematic?.active && (index > 0 || cinematic.navigating)) ? index : -1;
       const switched = index !== previousChapter;
-      const blockWorkspace = index >= 0 || Boolean(cinematic?.navigating);
+      const blockWorkspace = intro > 0 || index >= 0 || Boolean(cinematic?.navigating);
       if (workspaceBlocked !== blockWorkspace) {
         workspaceBlocked = blockWorkspace;
         setLocked(blockWorkspace);
@@ -254,7 +330,7 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
         root.dataset.away = String(index >= 0);
         setActiveStop(index >= 0 ? chapters[index].id : "home");
         navigation.forEach((link, i) => {
-          if (i === index + 1) link.setAttribute("aria-current", "location");
+          if (link.hash === "#" + (visit?.id ?? "home")) link.setAttribute("aria-current", "location");
           else link.removeAttribute("aria-current");
         });
         previousChapter = index;
@@ -285,8 +361,9 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
         driver.portal = false;
       }
 
-      if (switched || approach !== previousApproach || (revealChanged && driver.portal)) {
-        driver.pose = visit ? { id: visit.id, approach } : null;
+      if (introChanged || switched || approach !== previousApproach || (revealChanged && driver.portal)) {
+        if (intro) driver.portal = true;
+        driver.pose = intro ? { id: "about", approach: 1 - glide((elapsed - .71) / .29), hero: true } : visit ? { id: visit.id, approach } : null;
         driver.invalidate?.();
       }
       previousApproach = approach;
@@ -345,6 +422,7 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
       const oldHeight = dimensions.current.height;
       const extent = view.clientHeight;
       dimensions.current = { width: view.clientWidth, height: extent, header: header.offsetHeight };
+      if (media.matches) measurePortrait();
       offset = root.getBoundingClientRect().top + scrollY;
       if (retainProgress && media.matches && oldHeight && oldHeight !== extent) {
         resizeTarget ??= lastRawProgress;
@@ -383,17 +461,17 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
       scrollChanged = true;
     }
 
-    const changeLocation = (id: InteractionId | "home", fromObject = false, push = true) => {
-      if (push) dismissWelcome();
+    const changeLocation = (id: Destination, fromObject = false, push = true) => {
+
       const interrupted = cinematic?.navigating;
       if (push && interrupted && navigationDestination === id) return;
       const origin = (scrollY - offset) / dimensions.current.height;
-      const canAnimate = Boolean(cinematic) && push && !interrupted && workspaceStatus.current === "ready";
-      const natural = canAnimate && fromObject && id !== "home" ? workspaceObjectNavigation(origin, id) : undefined;
-      const move = canAnimate && !natural ? topNavigationPlan(origin, id) : undefined;
+      const canAnimate = origin >= .98 && Boolean(cinematic) && push && !interrupted && workspaceStatus.current === "ready";
+      const natural = canAnimate && fromObject && id !== "home" && id !== "hero" ? workspaceObjectNavigation(origin, id) : undefined;
+      const move = canAnimate && !natural && id !== "hero" ? topNavigationPlan(origin, id) : undefined;
       cinematic?.cancel();
       const index = chapters.findIndex(item => item.id === id);
-      const hash = id === "home" ? "" : `#${id}`;
+      const hash = id === "home" || id === "hero" ? "" : `#${id}`;
       if (push && location.hash !== hash) {
         if (!interrupted) history.replaceState({ ...history.state, portfolioReturn: scrollY }, "");
         const url = hash || location.pathname + location.search;
@@ -401,12 +479,12 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
         else history.pushState(null, "", url);
       }
       if (!media.matches) {
-        const target = document.getElementById(id);
-        target?.scrollIntoView({ behavior: "smooth" });
+        const target = id === "hero" ? root : document.getElementById(id);
+        target?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
         if (push) target?.focus({ preventScroll: true });
         return;
       }
-      const landing = id === "about" ? refinedLanding : chapters[index]?.enter ?? 0;
+      const landing = id === "hero" ? 0 : id === "about" ? refinedLanding : chapters[index]?.enter ?? deskStop;
       const y = Math.min(offset + landing * dimensions.current.height, root.offsetHeight - dimensions.current.height + offset);
       resizeTarget = null;
       focus = push && index >= 0 ? index : null;
@@ -421,7 +499,7 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
       snapPresentation = true;
       window.scrollTo({ top: y, behavior: "instant" });
       scrollChanged = true;
-      if (push && id === "home") root.focus({ preventScroll: true });
+      if (push && (id === "home" || id === "hero")) root.focus({ preventScroll: true });
       queue();
     };
 
@@ -451,6 +529,7 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
       previousFocus = -2;
       previousProject = -1;
       if (media.matches && cinematicSurface) {
+        if (film.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) film.load();
         cinematic ??= createCinematic(root, cinematicSurface, pin, queue, cinematicPlan);
       }
       if (!media.matches) {
@@ -468,9 +547,13 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
         entries.forEach(entry => {
           (entry.lastElementChild as HTMLElement).inert = false;
         });
-        identity.style.removeProperty("--intro-opacity");
+        resetHandoff(0);
+        collapseCopy(0);
         identity.inert = false;
-        previousIntro = 1;
+        identity.hidden = false;
+        root.dataset.hero = "false";
+        if (portrait.current) portrait.current.style.transform = "";
+        previousIntro = -1;
         copyKey = "";
         for (const section of copy) {
           section.inert = false;
@@ -505,9 +588,9 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
       removeEventListener("hashchange", restoreLocation);
       removeEventListener("popstate", restoreLocation);
     };
-  }, [chapters, driver, dismissWelcome, workspaceStatus]);
+  }, [chapters, driver]);
 
-  const follow = useCallback((event: MouseEvent<HTMLAnchorElement>, id: InteractionId | "home") => {
+  const follow = useCallback((event: MouseEvent<HTMLAnchorElement>, id: Destination) => {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     navigate.current(id);
@@ -534,7 +617,7 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
       className="pd-journey"
       style={{ "--animated-height": `${refinedHeight}svh` } as React.CSSProperties}
       data-cinematic="false"
-      data-welcome="boot"
+      data-hero="true"
       data-bag-focused={bagFocused ? "true" : "false"}
     >
       <button type="button" className="pl-skip" hidden aria-label="Skip transition (or press Escape)">
@@ -542,9 +625,9 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
       </button>
 
       <header ref={nav} className="pc-header" data-theme="light">
-        <a href="#home" onClick={e => follow(e, "home")}>Ruizhe Lai</a>
+        <a href="/" onClick={e => follow(e, "hero")}>Ruizhe Lai</a>
         <nav aria-label="Workspace navigation">
-          {chapters.map(item => (
+          {[chapters[1], chapters[0], chapters[2]].map(item => (
             <a href={`#${item.id}`} key={item.id} onClick={e => follow(e, item.id)}>
               {item.label}
             </a>
@@ -569,39 +652,32 @@ export default function Journey({ about, projects, contact }: { about: ReactNode
       </nav>
 
       <div ref={viewport} className="pd-viewport">
+        <section className="portrait-hero" aria-labelledby="intro-heading">
+          <div className="portrait-art" ref={portrait}>
+            <img src="/images/standing.webp" alt="Ruizhe in a suit and black glasses" width="940" height="940" fetchPriority="high" />
+            <video muted playsInline poster="/images/standing.webp" preload="auto" aria-hidden="true">
+              <source media={CINEMATIC_QUERY} src="/images/desk.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <div className="portrait-copy">
+            <p><Words>Hi, I'm</Words> <strong><Words>Ruizhe (Brad) Lai.</Words></strong></p>
+            <h1 id="intro-heading"><Words>I design for people</Words><br /><Words>and build with technology.</Words></h1>
+            <p><Words>I'm a Melbourne-based product designer with a multidisciplinary background in design and information technology. My work combines human-centred design, UX research, interaction design and AI-powered innovation.</Words></p>
+            <p><Words>I enjoy exploring complex problems, understanding people's needs, and turning ideas into meaningful digital experiences — from initial research and concept development to interactive prototypes and functional products.</Words></p>
+            <a href="#projects" onClick={e => follow(e, "projects")}>View my projects <span aria-hidden="true">↗</span></a>
+          </div>
+          <small>Scroll to explore my world<span aria-hidden="true">↓</span></small>
+        </section>
         <div className="pc-workspace" id="home" tabIndex={-1}>
           <WorkspaceHero
             driver={driver}
             onNavigate={id => navigate.current(id, true)}
-            onStatusChange={onWorkspaceStatus}
+            onStatusChange={status => { workspaceStatus.current = status; }}
             onBackpackFocusChange={setBagFocused}
-            locked={locked || covering}
+            locked={locked}
           />
-          {loadingPreview && (
-            <div className="pp-loading-preview">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/images/workspace_v3_preview.png" width={1600} height={1067} alt="The workspace with its desk, monitor and chair." />
-            </div>
-          )}
-          <div className="pd-identity" ref={welcomeIdentity}>
-            <span className="pd-eyebrow">Product Designer &amp; Builder · Melbourne</span>
-            <h1>Ruizhe Lai&apos;s Workspace.</h1>
-            <p>Designing clearer digital products and playful physical prototypes. Explore the desk or scroll through the story.</p>
-            <div className="pd-quick-links">
-              <a href="#projects" className="pd-quick-primary" onClick={e => follow(e, "projects")}>
-                Selected work <span aria-hidden="true">→</span>
-              </a>
-              <a href="#contact" className="pd-quick-secondary" onClick={e => follow(e, "contact")}>
-                Get in touch
-              </a>
-            </div>
-          </div>
-          <a href="#about" className="pf-mobile-scroll-cue" onClick={e => follow(e, "about")} aria-label="Scroll down to About">
-            <span>Scroll to explore</span>
-            <span aria-hidden="true">↓</span>
-          </a>
         </div>
-        {([["about", about], ["projects", projects], ["contact", contact]] as const).map(([id, body]) => (
+        {([["projects", projects], ["about", about], ["contact", contact]] as const).map(([id, body]) => (
           <section key={id} id={id} className="pd-layer" tabIndex={-1} aria-label={chapters.find(item => item.id === id)!.label}>
             {body}
           </section>
